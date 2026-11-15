@@ -3,6 +3,10 @@
   environment.systemPackages = with pkgs; [
     rustc
     cargo
+    cargo-audit
+    cargo-deny
+    cargo-fuzz
+    cargo-nextest
     rustfmt
     clippy
     rust-analyzer
