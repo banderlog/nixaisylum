@@ -62,6 +62,28 @@ SSH=(
 )
 
 
+# Ensure fixed SSH port, keys, and known_hosts exist in .nixaisylum-vm
+ensure_ssh() {
+  local host_keys="$VM/ssh-host-keys"
+  local key_type pub_key
+
+  if [[ -f "$PORT_FILE" \
+    && -f "$VM/id_ed25519" \
+    && -f "$host_keys/ssh_host_ed25519_key" \
+    && -f "$VM/known_hosts" ]]; then
+    return 0
+  fi
+
+  mkdir -p "$host_keys"
+  [[ -f "$PORT_FILE" ]] || printf '%s' "$SSH_PORT" > "$PORT_FILE"
+  [[ -f "$VM/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -f "$VM/id_ed25519"
+  [[ -f "$host_keys/ssh_host_ed25519_key" ]] || ssh-keygen -q -t ed25519 -N '' -f "$host_keys/ssh_host_ed25519_key"
+
+  read -r key_type pub_key _ < "$host_keys/ssh_host_ed25519_key.pub"
+  echo "[127.0.0.1]:$SSH_PORT $key_type $pub_key" > "$VM/known_hosts"
+}
+
+
 # ---------------------------------------------------------
 # Helpers VM
 # ---------------------------------------------------------
@@ -98,8 +120,6 @@ config_files() {
 
 
 # Generate nixaisylum.vm.nix: imports the selected modules + VM-level options.
-#  Keep VM options here, not in modules: NixOS cannot merge two scalar values,
-#  so 'mem' defined by two modules at once would be a build error.
 write_wrapper() {
   local m
   {
@@ -115,7 +135,6 @@ write_wrapper() {
     echo
     echo "  #nixpkgs.config.allowUnfree = true;"
     echo
-    echo
     echo "  #environment.systemPackages = with pkgs; [];"
     echo
     echo "  ## Adjust VM resources (defaults: 4 GB RAM, 4 vCPUs)"
@@ -125,13 +144,12 @@ write_wrapper() {
     echo "  ## Expose VM services on the host (optional)"
     echo "  #microvm.forwardPorts = ["
     echo "  #  { from = \"host\"; host.port = 5432; guest.port = 5432; }  # postgres"
-    echo "  #  { from = \"host\"; host.port = 3900; guest.port = 3900; }  # garage s3"
     echo "  #];"
     echo
     echo "  ## Enable the native NixOS firewall inside the VM (disabled by default)"
     echo "  #networking.firewall.enable = true;"
     echo "  ## Ports must be opened here too, when the firewall is on"
-    echo "  #networking.firewall.allowedTCPPorts = [ 5432 3900 ];"
+    echo "  #networking.firewall.allowedTCPPorts = [ 5432 ];"
     echo
     echo "  ## QEMU's user-mode network typically uses 10.0.2.0/24 with gateway 10.0.2.2"
     echo "  #networking.firewall.extraCommands = ''"
@@ -180,65 +198,63 @@ templates() {
 
 
 init() {
-  local src="$VM/source"
-  local host_keys="$VM/ssh-host-keys"
   local -a modules=("$@")
-  local m
+  local m target fresh=0
 
-  # Default to the minimal module
-  [[ ${#modules[@]} -gt 0 ]] || modules=(minimal)
+  # Default to minimal only on a fresh init (keep cloned repos untouched)
+  if [[ ! -e nixaisylum.vm.nix && ${#modules[@]} -eq 0 ]]; then
+    modules=(minimal)
+  fi
 
   # Validate every name up front, so we never write a partial config
   for m in "${modules[@]}"; do
-    if [[ ! -f "$TEMPLATE_DIR/$m.nix" ]]; then
+    if [[ "$m" == */* || ! -f "$TEMPLATE_DIR/$m.nix" ]]; then
       echo "Error: unknown template '$m'" >&2
       echo "Run 'nixaisylum templates' to list available templates." >&2
       exit 1
     fi
   done
 
-  # Prepare dir/file structure
-  mkdir -p "$src" "$host_keys"
-  install -m 644 "$NIX_DIR"/{flake.nix,flake.lock} "$src/"
+  ensure_ssh
 
-  if [[ -e nixaisylum.vm.nix ]]; then
+  if [[ ! -e nixaisylum.vm.nix ]]; then
+    fresh=1
+    write_wrapper "${modules[@]}"
+  elif [[ ${#modules[@]} -eq 0 ]]; then
     echo "Warning: nixaisylum.vm.nix already exists, keeping existing configuration" >&2
     echo "         (remove it or run 'nixaisylum destroy' to re-initialize)" >&2
-  else
+  fi
+
+  if [[ ${#modules[@]} -gt 0 ]]; then
     # Modules are tracked in the project so users can edit them and keep history
     mkdir -p "$MODULE_DIR"
     for m in "${modules[@]}"; do
-      install -m 644 "$TEMPLATE_DIR/$m.nix" "$MODULE_DIR/$m.nix"
+      target="$MODULE_DIR/$m.nix"
+      if [[ -e "$target" ]]; then
+        echo "Module '$m' already exists: $target" >&2
+      else
+        install -m 644 "$TEMPLATE_DIR/$m.nix" "$target"
+        echo "Added $target"
+      fi
+
+      if ! grep -qF "./$target" nixaisylum.vm.nix; then
+        echo "  -> add './$target' to 'imports' in nixaisylum.vm.nix, then run 'nixaisylum sync'"
+      fi
     done
-    write_wrapper "${modules[@]}"
+  fi
+
+  if [[ $fresh -eq 1 ]]; then
+    grep -qxF '.nixaisylum-vm/' .gitignore 2>/dev/null || echo '.nixaisylum-vm/' >> .gitignore
     echo "Initialized from: ${modules[*]}"
     echo "  nixaisylum.vm.nix   VM options (edit to enable firewall, forward ports)"
     echo "  $MODULE_DIR/    module files (edit to change packages)"
   fi
-
-  # Store project metadata & fixed SSH port for this VM
-  printf '%s' "$PWD" > "$src/project-root"
-  printf '%s' 'x86_64-linux' > "$src/system"
-  printf '%s' "$SSH_PORT" > "$PORT_FILE"
-  printf '%s' "$SSH_PORT" > "$src/ssh-port"
-  id -u > "$src/host-uid"
-  id -g > "$src/host-gid"
-
-  # Generate SSH credentials (client and VM host), reusing any existing keys
-  [[ -f "$VM/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -f "$VM/id_ed25519"
-  [[ -f "$host_keys/ssh_host_ed25519_key" ]] || ssh-keygen -q -t ed25519 -N '' -f "$host_keys/ssh_host_ed25519_key"
-  cp "$VM/id_ed25519.pub" "$src/"
-
-  # Register VM in known_hosts
-  read -r key_type pub_key _ < "$host_keys/ssh_host_ed25519_key.pub"
-  echo "[127.0.0.1]:$SSH_PORT $key_type $pub_key" > "$VM/known_hosts"
-
-  # Git ignore (if not already present)
-  grep -qxF '.nixaisylum-vm/' .gitignore 2>/dev/null || echo '.nixaisylum-vm/' >> .gitignore
 }
 
 
 build() {
+  ensure_ssh
+
   local src="$VM/source"
   mkdir -p "$src"
 
@@ -430,7 +446,7 @@ usage() {
   echo "Usage: nixaisylum <command> [arguments]"
   echo
   echo "Commands:"
-  echo "  init [TPL...]  Initialize VM from one or more templates (default: minimal)"
+  echo "  init [TPL...]  Initialize VM or add templates (default: minimal)"
   echo "  templates   List available templates"
   echo "  build       Build the MicroVM runner with Nix"
   echo "  start       Start the VM in the background"
