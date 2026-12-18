@@ -36,6 +36,7 @@
       libffi
       openssl
       file
+      expat
       ## streamlit requirements
       #libxcb
       #libGL
