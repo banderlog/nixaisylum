@@ -50,7 +50,7 @@ let
   };
 in
 {
-  environment.systemPackages = [ freehand-ai ];
+  environment.systemPackages = [ freehand-ai git ];
 
   # Config, auth, sessions, and cached models.json live under FREEHAND_HOME.
   # For custom endpoints/providers, edit /workspace/.freehand/config.json.

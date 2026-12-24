@@ -1,7 +1,7 @@
 ## pi ai coding agent
 { pkgs, ... }:
 {
-  environment.systemPackages = with pkgs; [ pi-coding-agent ];
+  environment.systemPackages = with pkgs; [ pi-coding-agent git ];
 
   # for custom stuff you will need /workspace/.pi/models.json
   environment.variables = {
