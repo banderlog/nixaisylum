@@ -6,7 +6,7 @@ Project-local NixOS MicroVM environments with meatbag friendly codebase.
 ## Quickstart
 
 ```bash
-nix run --refresh github:banderlog/nixaisylum
+#nix run --refresh github:banderlog/nixaisylum
 nix run github:banderlog/nixaisylum init
 nix run github:banderlog/nixaisylum shell
 ```
