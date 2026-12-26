@@ -42,7 +42,8 @@ in
     package = pkgs.garage_2;
 
     settings = {
-      replication_mode = "none";
+      replication_factor = 1;
+      consistency_mode = "consistent";
       metadata_dir = "/var/lib/garage/meta";
       data_dir = "/var/lib/garage/data";
 
