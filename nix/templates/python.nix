@@ -29,18 +29,15 @@
     enable = true;
     libraries = with pkgs; [
       # System libraries required by numpy and other wheels
-      stdenv.cc.cc.lib
       glibc
-      zlib
+      stdenv.cc.cc.lib
       gfortran.cc.lib
       libffi
       openssl
-      file
-      expat
-      ## streamlit requirements
-      #libxcb
-      #libGL
-      #glib
+      zlib
+      file        # mimetypes
+      expat       # xml parsing
+      libarchive  # 7z, rar
     ];
   };
 }
