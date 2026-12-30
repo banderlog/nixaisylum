@@ -1,3 +1,4 @@
+## Docker with persistent storage
 # Docker owns its virtual links. The VM's 10-lan.network matches Name=* and
 # would otherwise remove bridge addresses and detach veth ports for DHCP.
 { lib, pkgs, ... }:
