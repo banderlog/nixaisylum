@@ -14,13 +14,13 @@ let
 
   freehand-ai = pkgs.python3Packages.buildPythonApplication rec {
     pname = "freehand-ai";
-    version = "0.2.0";
+    version = "0.2.3";
     pyproject = true;
 
     src = pkgs.python3Packages.fetchPypi {
       pname = "freehand_ai";
       inherit version;
-      hash = "sha256-dHGU3qes+EQbWw8jOSSyCCkSlQITJcpYE7XlHjDnxAk=";
+      hash = "sha256-NRwsOfu3/IXuEZJE4IIl2KvaooRKDPdnXWmd3JasBC0=";
     };
 
     build-system = with pkgs.python3Packages; [
